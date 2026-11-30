@@ -1,5 +1,5 @@
 // ExitWise service worker: keeps the app and station data available with weak or no signal.
-const VERSION = 'exitwise-v3';
+const VERSION = 'exitwise-v4';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'data/metro.json', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'icons/icon-192.png', 'icons/icon-512.png'
@@ -25,12 +25,16 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // App files: serve from cache, refresh in the background.
+  // App files: always the latest version when online; the saved copy only when there is no signal.
   if (url.origin === self.location.origin) {
     e.respondWith(caches.open(VERSION).then(async c => {
-      const hit = await c.match(req, { ignoreSearch: true });
-      const net = fetch(req).then(r => { if (r.ok) c.put(req, r.clone()); return r; }).catch(() => hit);
-      return hit || net;
+      try {
+        const r = await fetch(req, { cache: 'no-cache' });
+        if (r.ok) c.put(req, r.clone());
+        return r;
+      } catch (err) {
+        return (await c.match(req, { ignoreSearch: true })) || (await c.match('index.html')) || Response.error();
+      }
     }));
     return;
   }

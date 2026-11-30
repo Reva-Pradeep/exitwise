@@ -196,8 +196,43 @@ async function onlineSearch(q) {
   settled.forEach(s => { if (s.status === 'fulfilled') s.value.forEach(r => { if (!out.some(o => hav(o.lat, o.lon, r.lat, r.lon) < 80)) out.push(r); }); });
   return out.slice(0, 8);
 }
-// A Google Maps link, a shared location or plain "12.97, 77.59".
+// Plus Codes (Open Location Code), as Google Maps shows them: "XMXM+J7Q Bengaluru" or "7J4VXMXM+J7Q".
+const OLC = '23456789CFGHJMPQRVWX';
+function olcDecode(code) {
+  code = code.replace('+', '');
+  let lat = -90, lng = -180, res = 20;
+  const pairs = Math.min(code.length, 10);
+  for (let i = 0; i < pairs; i += 2) {
+    lat += OLC.indexOf(code[i]) * res; lng += OLC.indexOf(code[i + 1]) * res;
+    if (i + 2 < pairs) res /= 20;
+  }
+  let latRes = res, lngRes = res;
+  for (let i = 10; i < code.length; i++) {
+    latRes /= 5; lngRes /= 4; const d = OLC.indexOf(code[i]);
+    lat += Math.floor(d / 4) * latRes; lng += (d % 4) * lngRes;
+  }
+  return { lat: lat + latRes / 2, lon: lng + lngRes / 2 };
+}
+function olcPrefix(lat, lng, len) {
+  lat += 90; lng += 180; let s = '', res = 20;
+  for (let i = 0; i < len; i += 2) { const a = Math.floor(lat / res), b = Math.floor(lng / res); s += OLC[a] + OLC[b]; lat -= a * res; lng -= b * res; res /= 20; }
+  return s;
+}
+function parsePlusCode(q) {
+  const m = q.toUpperCase().match(/(?:^|[^0-9A-Z])([23456789CFGHJMPQRVWX]{4,8})\+([23456789CFGHJMPQRVWX]{2,7})(?![0-9A-Z])/);
+  if (!m || m[1].length % 2) return null;
+  if (m[1].length === 8) return olcDecode(m[1] + m[2]);
+  // Short code: fill in the missing start from the city centre, then pick the nearest match.
+  const refLat = 12.9716, refLng = 77.5946, pad = 8 - m[1].length, res = Math.pow(20, 2 - pad / 2);
+  const c = olcDecode(olcPrefix(Math.floor(refLat / res) * res, Math.floor(refLng / res) * res, pad) + m[1] + m[2]);
+  if (refLat + res / 2 < c.lat) c.lat -= res; else if (refLat - res / 2 > c.lat) c.lat += res;
+  if (refLng + res / 2 < c.lon) c.lon -= res; else if (refLng - res / 2 > c.lon) c.lon += res;
+  return c;
+}
+// A Google Maps link, a Plus Code, a shared location or plain "12.97, 77.59".
 function parseCoords(q) {
+  const pc = parsePlusCode(q);
+  if (pc && inBLR(pc.lat, pc.lon)) return pc;
   const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i, /^\s*(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{2,3}\.\d+)\s*$/];
   for (const p of pats) { const m = q.match(p); if (m) { const lat = +m[1], lon = +m[2]; if (inBLR(lat, lon)) return { lat, lon }; if (inBLR(lon, lat)) return { lat: lon, lon: lat }; } }
   return null;
@@ -205,7 +240,12 @@ function parseCoords(q) {
 async function runSearch(q, autoPick) {
   q = q.trim(); if (q.length < 2) return;
   const c = parseCoords(q);
-  if (c) return pickDest({ name: 'Shared location', ...c });
+  if (c) {
+    // "XMXM+J7Q Mahatharani Apartments, …" → name it after the first words that follow the code.
+    const after = /^\s*[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,7}\s+([^,]{3,60})/i.exec(q);
+    const name = after && !/^(bengaluru|bangalore)\b/i.test(after[1].trim()) ? after[1].trim() : 'Shared location';
+    return pickDest({ name, ...c });
+  }
   if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(q)) {
     return renderResults([], 'Short Google Maps links can’t be read directly. Open the link, then copy the full address-bar link or the coordinates (like 12.97, 77.59) and paste them here.');
   }
