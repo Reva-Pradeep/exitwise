@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ExitWise – Know your exit before you reach</title>
+<meta name="description" content="Type where you want to go in Bengaluru. ExitWise tells you which Namma Metro station to get off at and which exit to take.">
+<meta name="theme-color" content="#171A33">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#home" aria-label="ExitWise home"><span class="brand-sign" aria-hidden="true">B→</span><span>ExitWise</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="#home" data-nav="home">Find exit</a>
+    <a href="#stations" data-nav="stations">Stations</a>
+    <a href="#about" data-nav="about">About</a>
+  </nav>
+</header>
+
+<main id="app">
+
+  <!-- HOME -->
+  <section class="view" data-view="home" hidden>
+    <div class="hero">
+      <h1>Where are you going?</h1>
+      <p class="sub">Type a place in Bengaluru. We’ll tell you the metro station to get off at and the exit to take.</p>
+      <form id="searchForm" class="search" role="search" autocomplete="off">
+        <label for="q" class="sr">Destination</label>
+        <input id="q" name="q" type="search" placeholder="e.g. Church Street, Chinnaswamy Stadium" enterkeyhint="search" maxlength="120">
+        <button type="submit" class="btn btn-primary">Search</button>
+      </form>
+      <div id="searchResults" class="results" aria-live="polite"></div>
+      <div class="hero-actions">
+        <a class="btn btn-ghost" href="#pick">Pick a point on the map</a>
+        <label class="toggle"><input type="checkbox" id="stepFree"> Step-free exits only</label>
+      </div>
+    </div>
+    <div class="band">
+      <h2 class="h-sm">Try one</h2>
+      <div id="tryChips" class="chips"></div>
+      <div id="recentWrap" hidden>
+        <h2 class="h-sm">Recent</h2>
+        <div id="recentChips" class="chips"></div>
+      </div>
+    </div>
+    <div class="band how">
+      <div class="how-step"><b>1</b><p>Search a place or drop a pin.</p></div>
+      <div class="how-step"><b>2</b><p>Get the station, the exit and the walk.</p></div>
+      <div class="how-step"><b>3</b><p>Ride with a buzz one stop early, then follow the arrow out.</p></div>
+    </div>
+  </section>
+
+  <!-- PICK ON MAP -->
+  <section class="view view-map" data-view="pick" hidden>
+    <div id="pickMap" class="map map-full" role="application" aria-label="Map. Tap to choose your destination."></div>
+    <div class="sheet">
+      <p id="pickHint" class="sub">Tap the map where you want to go.</p>
+      <div class="row">
+        <a class="btn btn-ghost" href="#home">Back</a>
+        <button id="pickConfirm" class="btn btn-primary" disabled>Find my exit</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section class="view" data-view="result" hidden>
+    <div id="resultMap" class="map map-result" aria-label="Map of the station, exits and walking route"></div>
+    <div class="wrap">
+      <p class="dest-line">To <b id="destName">…</b></p>
+      <div id="loadingCard" class="card loading" hidden>Finding the best exit…</div>
+      <div id="exitCard"></div>
+      <div id="altBox"></div>
+      <div id="journeyBox" class="card"></div>
+    </div>
+  </section>
+
+  <!-- RIDE -->
+  <section class="view" data-view="ride" hidden>
+    <div class="wrap">
+      <div class="ride-head">
+        <p class="eyebrow">Ride mode · Next Stop Buzz</p>
+        <h1 id="rideTitle">…</h1>
+        <p id="rideCount" class="ride-count">–</p>
+        <p id="rideStatus" class="sub"></p>
+      </div>
+      <div id="rideAlert" class="alert" role="alert" hidden></div>
+      <div class="row wrap-row">
+        <button id="rideLive" class="btn btn-primary">Track with GPS</button>
+        <button id="rideDemo" class="btn btn-ghost">Demo ride</button>
+        <button id="rideStop" class="btn btn-ghost" hidden>Stop</button>
+      </div>
+      <p class="fine">Underground, GPS can be weak. Keep this screen open; we also count stations as you pass them.</p>
+      <ol id="rideStops" class="stops"></ol>
+    </div>
+  </section>
+
+  <!-- WALK -->
+  <section class="view view-walk" data-view="walk" hidden>
+    <div class="wrap walk">
+      <p class="eyebrow">Walk-out Arrow</p>
+      <h1 id="walkDest">…</h1>
+      <div class="compass" aria-hidden="true">
+        <div id="walkRose" class="rose"><span class="n">N</span></div>
+        <div id="walkArrow" class="arrow"></div>
+      </div>
+      <p id="walkDist" class="walk-dist">–</p>
+      <p id="walkHint" class="sub center"></p>
+      <div class="row wrap-row center-row">
+        <button id="walkStart" class="btn btn-primary">Start compass</button>
+        <a id="walkMaps" class="btn btn-ghost" target="_blank" rel="noopener">Open in Google Maps</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- STATIONS -->
+  <section class="view" data-view="stations" hidden>
+    <div class="wrap">
+      <h1>Stations and exits</h1>
+      <p class="sub" id="stationsSummary"></p>
+      <label for="stFilter" class="sr">Filter stations</label>
+      <input id="stFilter" class="input" type="search" placeholder="Filter stations" maxlength="60">
+      <div id="lineTabs" class="tabs" role="tablist"></div>
+      <ol id="stationList" class="line-list"></ol>
+    </div>
+  </section>
+
+  <!-- STATION DETAIL -->
+  <section class="view" data-view="station" hidden>
+    <div id="stationMap" class="map map-result" aria-label="Map of the station and its exits"></div>
+    <div class="wrap">
+      <p class="eyebrow"><a href="#stations">← All stations</a></p>
+      <h1 id="stName">…</h1>
+      <p id="stSub" class="sub"></p>
+      <ul id="stExits" class="exit-list"></ul>
+    </div>
+  </section>
+
+  <!-- ABOUT -->
+  <section class="view" data-view="about" hidden>
+    <div class="wrap prose">
+      <h1>About ExitWise</h1>
+      <p>Metro riders usually know which station to get off at, but not which exit to take. One wrong exit can mean crossing a busy road and walking back. ExitWise answers both questions before you reach.</p>
+      <h2>How it works</h2>
+      <ol>
+        <li>You search a place, or drop a pin on the map.</li>
+        <li>ExitWise compares every metro exit near that place and picks the one with the shortest walk, using real walking routes where the routing service is reachable.</li>
+        <li>It shows the station, the exit letter and landmark, the walk, and the line changes from your starting station.</li>
+        <li>Ride mode vibrates one stop before your station. The Walk-out Arrow points you to the door once you are outside.</li>
+      </ol>
+      <h2>Coverage</h2>
+      <p id="aboutCoverage"></p>
+      <p>The Pink Line stretch from Kalena Agrahara to Tavarekere, opened on 14 November 2026, is not in the open data yet, so its six stations are not covered.</p>
+      <h2>Data and credits</h2>
+      <ul>
+        <li>Stations, line order and exits: unofficial Namma Metro GTFS by Vonter (github.com/Vonter/bmrcl-gtfs), built from BMRCL timetables and OpenStreetMap.</li>
+        <li>Exit names, landmarks and step-free details: © OpenStreetMap contributors, ODbL.</li>
+        <li>Place search: Nominatim (OpenStreetMap). Walking routes: FOSSGIS OSRM (routing.openstreetmap.de).</li>
+        <li>Map tiles: © OpenStreetMap contributors © CARTO. Map library: Leaflet.</li>
+      </ul>
+      <h2>Please note</h2>
+      <p>ExitWise is a student design thinking project at XIME Bangalore. It is not affiliated with BMRCL. Exit details come from community mapping and may be incomplete or out of date; exits can also close for repairs. Always follow station signs and staff.</p>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
