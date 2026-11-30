@@ -31,10 +31,10 @@
   <section class="view" data-view="home" hidden>
     <div class="hero">
       <h1>Where are you going?</h1>
-      <p class="sub">Type a place in Bengaluru. We’ll tell you the metro station to get off at and the exit to take.</p>
+      <p class="sub">Type a place in Bengaluru, or paste a location a friend shared. We’ll tell you the metro station to get off at and the exit to take.</p>
       <form id="searchForm" class="search" role="search" autocomplete="off">
         <label for="q" class="sr">Destination</label>
-        <input id="q" name="q" type="search" placeholder="e.g. Church Street, Chinnaswamy Stadium" enterkeyhint="search" maxlength="120">
+        <input id="q" name="q" type="search" placeholder="A place, road, or a Google Maps link" enterkeyhint="search" maxlength="400">
         <button type="submit" class="btn btn-primary">Search</button>
       </form>
       <div id="searchResults" class="results" aria-live="polite"></div>
@@ -162,7 +162,7 @@
       <ul>
         <li>Stations, line order and exits: unofficial Namma Metro GTFS by Vonter (github.com/Vonter/bmrcl-gtfs), built from BMRCL timetables and OpenStreetMap.</li>
         <li>Exit names, landmarks and step-free details: © OpenStreetMap contributors, ODbL.</li>
-        <li>Place search: Nominatim (OpenStreetMap). Walking routes: FOSSGIS OSRM (routing.openstreetmap.de).</li>
+        <li>Place search: Photon by Komoot and Nominatim, both on OpenStreetMap data. Walking routes: FOSSGIS OSRM (routing.openstreetmap.de).</li>
         <li>Map tiles: © OpenStreetMap contributors © CARTO. Map library: Leaflet.</li>
       </ul>
       <h2>Please note</h2>

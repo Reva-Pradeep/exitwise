@@ -4,6 +4,7 @@
 
 /* ---------- Config ---------- */
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
+const PHOTON = 'https://photon.komoot.io/api/';
 const OSRM_FOOT = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot';
 const TILES = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
 const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
@@ -69,10 +70,10 @@ function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
-async function fetchJSON(url, ms = 8000) {
+async function fetchJSON(url, ms = 12000) {
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(url, { signal: ctl.signal, headers: { 'Accept': 'application/json' } });
+    const r = await fetch(url, { signal: ctl.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } finally { clearTimeout(timer); }
@@ -96,7 +97,7 @@ function prepare(d) {
       key: norm([s.name, shortName(s), s.alt, s.kn, ...(ALIASES[s.name] || [])].join(' ')), lat: s.lat, lon: s.lon });
     s.exits.forEach(e => {
       if (!e.label) return;
-      INDEX.push({ kind: 'Exit ' + e.ref, title: e.label.replace(/\s+side$/i, ''), sub: `Exit ${e.ref}, ${shortName(s)} station`,
+      INDEX.push({ kind: e.ref ? 'Exit ' + e.ref : 'Exit', title: e.label.replace(/\s+side$/i, ''), sub: `${e.ref ? 'Exit ' + e.ref : 'Exit'}, ${shortName(s)} station`,
         key: norm([e.label, e.alt].join(' ')), lat: e.lat, lon: e.lon, exit: true });
     });
   });
@@ -164,7 +165,20 @@ function renderResults(items, note) {
   box._items = items;
 }
 let searchSeq = 0;
-async function onlineSearch(q) {
+// Words people add that map names often leave out ("Nexus Shantiniketan Mall" is mapped as "Nexus Shantiniketan").
+const FILLER = /\b(mall|the|bengaluru|bangalore|blr|karnataka|india|near|opp|opposite)\b/gi;
+
+// Photon: forgiving search (typos, partial names, shops and malls).
+async function photonSearch(q) {
+  const res = await fetchJSON(`${PHOTON}?q=${encodeURIComponent(q)}&limit=8&lang=en&bbox=${BLR.w},${BLR.s},${BLR.e},${BLR.n}`);
+  return (res.features || []).map(f => {
+    const p = f.properties || {}, [lon, lat] = f.geometry.coordinates;
+    const sub = [p.street, p.district || p.locality, p.city].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
+    return { kind: 'Place', title: p.name || p.street || 'Place', sub, lat, lon };
+  }).filter(r => inBLR(r.lat, r.lon) && r.title);
+}
+// Nominatim: strict but thorough for addresses and areas.
+async function nominatimSearch(q) {
   const url = `${NOMINATIM}/search?format=jsonv2&limit=6&countrycodes=in&bounded=1&viewbox=${BLR.w},${BLR.n},${BLR.e},${BLR.s}&accept-language=en&q=${encodeURIComponent(q)}`;
   const res = await fetchJSON(url);
   return res.map(r => {
@@ -172,8 +186,29 @@ async function onlineSearch(q) {
     return { kind: 'Place', title: r.name || parts[0], sub: parts.slice(1, 4).join(', '), lat: +r.lat, lon: +r.lon };
   }).filter(r => inBLR(r.lat, r.lon));
 }
+async function onlineSearch(q) {
+  const lean = q.replace(FILLER, ' ').replace(/\s+/g, ' ').trim();
+  const tries = [photonSearch(q), nominatimSearch(q)];
+  if (lean && lean.toLowerCase() !== q.toLowerCase()) tries.push(photonSearch(lean), nominatimSearch(lean));
+  const settled = await Promise.allSettled(tries);
+  if (settled.every(s => s.status === 'rejected')) throw new Error('search offline');
+  const out = [];
+  settled.forEach(s => { if (s.status === 'fulfilled') s.value.forEach(r => { if (!out.some(o => hav(o.lat, o.lon, r.lat, r.lon) < 80)) out.push(r); }); });
+  return out.slice(0, 8);
+}
+// A Google Maps link, a shared location or plain "12.97, 77.59".
+function parseCoords(q) {
+  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i, /^\s*(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{2,3}\.\d+)\s*$/];
+  for (const p of pats) { const m = q.match(p); if (m) { const lat = +m[1], lon = +m[2]; if (inBLR(lat, lon)) return { lat, lon }; if (inBLR(lon, lat)) return { lat: lon, lon: lat }; } }
+  return null;
+}
 async function runSearch(q, autoPick) {
   q = q.trim(); if (q.length < 2) return;
+  const c = parseCoords(q);
+  if (c) return pickDest({ name: 'Shared location', ...c });
+  if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(q)) {
+    return renderResults([], 'Short Google Maps links can’t be read directly. Open the link, then copy the full address-bar link or the coordinates (like 12.97, 77.59) and paste them here.');
+  }
   const seq = ++searchSeq;
   const local = offlineSearch(q);
   renderResults(local, 'Searching places…');
@@ -182,8 +217,8 @@ async function runSearch(q, autoPick) {
   if (seq !== searchSeq) return;
   const all = [...online, ...local.filter(l => !online.some(o => hav(o.lat, o.lon, l.lat, l.lon) < 60))];
   if (autoPick && all.length) return pickDest(all[0]);
-  renderResults(all, all.length ? (failed ? 'Place search is offline; showing stations and exit landmarks.' : '') :
-    (failed ? 'Place search is offline. Try a station or landmark name, or pick on the map.' : 'No places found in Bengaluru. Try another name, or pick on the map.'));
+  renderResults(all, all.length ? (failed ? 'Couldn’t reach place search, so showing stations and exit landmarks only.' : '') :
+    (failed ? 'Couldn’t reach place search. Check your connection and try again, or paste a Google Maps link, or pick on the map.' : 'Not found. Homes and small buildings often aren’t on the map: search the road or area, paste a Google Maps link or coordinates, or pick on the map.'));
 }
 $('#q').addEventListener('input', e => { const q = e.target.value; if (q.trim().length >= 2) renderResults(offlineSearch(q), 'Press Search to look up any place.'); else renderResults([]); });
 $('#searchForm').addEventListener('submit', e => { e.preventDefault(); runSearch($('#q').value); });
@@ -255,7 +290,12 @@ function exitOf(o) {
   const s = ST[o.code];
   return o.idx >= 0 ? s.exits[o.idx] : { ref: '', label: '', lat: s.lat, lon: s.lon, wheelchair: '', pseudo: true };
 }
-const exitTitle = e => e.pseudo ? 'Station entrance' : `Exit ${e.ref}`;
+// Short name for an exit: "Exit D", or for exits with no letter, its landmark.
+const exitTitle = e => e.pseudo ? 'the station entrance' : e.ref ? `Exit ${e.ref}` : e.label ? `the ${e.label} exit` : 'the unmarked exit';
+// Full phrase for sentences: "Exit D · Church Street Side".
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+const exitPhrase = e => e.ref && e.label ? `Exit ${e.ref} · ${e.label}` : exitTitle(e);
+const pinTip = x => x.ref ? `Exit ${x.ref}${x.label ? ': ' + x.label : ''}` : (x.label ? x.label + ' exit' : 'Exit (no letter mapped)');
 
 async function showResult() {
   const dest = state.dest;
@@ -279,7 +319,7 @@ function renderResult() {
   L.marker([dest.lat, dest.lon], { icon: destIcon(), title: dest.name }).addTo(m._ew).bindTooltip(dest.name);
   s.exits.forEach((x, i) => {
     const mk = L.marker([x.lat, x.lon], { icon: exitIcon(x.ref, i !== o.idx), zIndexOffset: i === o.idx ? 500 : 0 }).addTo(m._ew);
-    mk.bindTooltip(`Exit ${x.ref}${x.label ? ': ' + x.label : ''}`);
+    mk.bindTooltip(pinTip(x));
     mk.on('click', () => chooseExit(o.code, i));
   });
   if (!s.exits.length) L.marker([s.lat, s.lon], { icon: stationIcon() }).addTo(m._ew);
@@ -297,7 +337,7 @@ function renderResult() {
       ${s.name !== shortName(s) ? `<p class="sub" style="font-size:14px">${esc(s.name)}</p>` : ''}
       <div class="lines">${s.lines.map(l => `<span class="line-pill"><span class="line-dot" style="background:${lineColor(l)}"></span>${esc(lineName(l))}</span>`).join('')}</div>
       <div class="sign" role="img" aria-label="${esc(exitTitle(e) + '. ' + (e.label || ''))}">
-        <div class="letter"><small>${e.pseudo ? 'ENTRANCE' : 'EXIT'}</small>${esc(e.pseudo ? '→' : e.ref + ' →')}</div>
+        <div class="letter"><small>${e.pseudo ? 'ENTRANCE' : 'EXIT'}</small>${esc(e.ref ? e.ref + ' →' : '→')}</div>
         <div class="label">${label}</div>
         <div class="label-sub">${e.alt && e.alt !== e.label ? esc(e.alt) : 'Walk ' + compassWord(bearing(e.lat, e.lon, dest.lat, dest.lon)) + ' after you come out'}</div>
       </div>
@@ -318,7 +358,7 @@ function renderResult() {
 
   $('#altBox').innerHTML = r.alts.length ? `<div class="card alts"><h3>Other options</h3>${r.alts.map((a, i) => {
     const ae = exitOf(a);
-    return `<button class="alt" data-alt="${i}"><span><span class="tag">${esc(ae.pseudo ? '•' : ae.ref)}</span>${esc(shortName(ST[a.code]))}${ae.label ? ' · ' + esc(ae.label) : ''}</span><span class="meta">${fmtDist(a.m)} · ${walkMin(a.m)} min</span></button>`;
+    return `<button class="alt" data-alt="${i}"><span><span class="tag">${esc(ae.ref || '•')}</span>${esc(shortName(ST[a.code]))}${ae.label ? ' · ' + esc(ae.label) : ''}</span><span class="meta">${fmtDist(a.m)} · ${walkMin(a.m)} min</span></button>`;
   }).join('')}</div>` : '';
   renderJourney();
 }
@@ -392,7 +432,7 @@ function renderJourney() {
       body = `<ol class="legs">${j.legs.map((l, i) => `
         <li class="leg" style="--c:${lineColor(l.line)}"><b>${i === 0 ? 'Board' : 'Change to'} the ${esc(lineName(l.line))} at ${esc(shortName(ST[l.stations[0]]))}</b>
           <span>Towards ${esc(l.towards)} · ${l.stations.length - 1} stop${l.stations.length > 2 ? 's' : ''}</span></li>`).join('')}
-        <li class="leg" style="--c:${lineColor(j.legs[j.legs.length - 1].line)}"><b>Get off at ${esc(shortName(ST[to]))}</b><span>Take ${esc(exitTitle(exitOf(state.result.best)))}</span></li></ol>
+        <li class="leg" style="--c:${lineColor(j.legs[j.legs.length - 1].line)}"><b>Get off at ${esc(shortName(ST[to]))}</b><span>Take ${esc(exitPhrase(exitOf(state.result.best)))}</span></li></ol>
         <p class="sub">${nStops} stops${j.legs.length > 1 ? ', ' + (j.legs.length - 1) + ' change' + (j.legs.length > 2 ? 's' : '') : ''}</p>
         <div class="actions"><a class="btn btn-primary" href="#ride">Start ride with Next Stop Buzz</a></div>`;
     }
@@ -429,9 +469,9 @@ function renderRide() {
   const stops = stopsOf(state.journey), n = stops.length, e = exitOf(state.result.best);
   const left = n - 1 - ride.idx;
   $('#rideCount').textContent = left > 0 ? `${left} stop${left > 1 ? 's' : ''} to go` : 'You’ve arrived';
-  $('#rideStatus').textContent = left > 0 ? `Get off at ${shortName(ST[state.journey.to])} and take ${exitTitle(e)}.` : `Take ${exitTitle(e)}${e.label ? ' · ' + e.label : ''}.`;
+  $('#rideStatus').textContent = left > 0 ? `Get off at ${shortName(ST[state.journey.to])} and take ${exitTitle(e)}.` : `Take ${exitPhrase(e)}.`;
   $('#rideStops').innerHTML = stops.map((s, i) => `<li class="stop${i < ride.idx ? ' passed' : ''}${i === ride.idx ? ' here' : ''}${i === n - 1 ? ' last' : ''}" style="--c:${lineColor(s.line)}">
-    <b>${esc(shortName(ST[s.code]))}</b>${s.change ? `<span class="chg">Change to the ${esc(lineName(s.change.line))}, towards ${esc(s.change.towards)}</span>` : ''}${i === n - 1 ? `<span class="chg" style="color:var(--exit)">${esc(exitTitle(e))}${e.label ? ' · ' + esc(e.label) : ''}</span>` : ''}</li>`).join('');
+    <b>${esc(shortName(ST[s.code]))}</b>${s.change ? `<span class="chg">Change to the ${esc(lineName(s.change.line))}, towards ${esc(s.change.towards)}</span>` : ''}${i === n - 1 ? `<span class="chg" style="color:var(--exit)">${esc(exitPhrase(e))}</span>` : ''}</li>`).join('');
   const here = $('#rideStops .here'); if (here && ride.timer) here.scrollIntoView({ block: 'center', behavior: 'smooth' });
   checkBuzz(stops);
 }
@@ -457,7 +497,7 @@ function buzz(msg, key) {
 function checkBuzz(stops) {
   const n = stops.length, e = exitOf(state.result.best), here = stops[ride.idx];
   if (ride.idx === n - 1) {
-    buzz(`You’re at ${shortName(ST[here.code])}. Take ${exitTitle(e)}${e.label ? ' · ' + e.label : ''}.`, 'arrived');
+    buzz(`You’re at ${shortName(ST[here.code])}. Take ${exitPhrase(e)}.`, 'arrived');
     stopRide();
     $('#rideAlert').insertAdjacentHTML('beforeend', '<div class="actions" style="margin-top:12px"><a class="btn btn-ghost" style="background:#fff" href="#walk">Open the Walk-out Arrow</a></div>');
   } else if (ride.idx === n - 2) buzz(`Next stop is yours: ${shortName(ST[stops[n - 1].code])}. Get ready for ${exitTitle(e)}.`, 'next');
@@ -505,7 +545,7 @@ function showWalk() {
   $('#walkMaps').href = `https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lon}&travelmode=walking`;
   $('#walkStart').hidden = false;
   updateWalk();
-  $('#walkHint').textContent = `From ${exitTitle(e)}, head ${compassWord(bearing(e.lat, e.lon, d.lat, d.lon))}. Tap Start to point the arrow with your phone’s compass.`;
+  $('#walkHint').textContent = `${cap('From ' + exitTitle(e))}, head ${compassWord(bearing(e.lat, e.lon, d.lat, d.lon))}. Tap Start to point the arrow with your phone’s compass.`;
 }
 function updateWalk() {
   const d = state.result.dest, p = walk.pos;
@@ -578,13 +618,13 @@ function showStation(code) {
   const s = ST[code]; if (!s) return go('stations');
   $('#stName').textContent = shortName(s);
   $('#stSub').innerHTML = [s.name !== shortName(s) ? esc(s.name) : '', s.kn ? esc(s.kn) : '', s.lines.map(l => `<span class="line-pill"><span class="line-dot" style="background:${lineColor(l)}"></span>${esc(lineName(l))}</span>`).join(' ')].filter(Boolean).join(' · ');
-  $('#stExits').innerHTML = s.exits.length ? s.exits.map(e => `<li><span class="tag">${esc(e.ref)}</span><span><b>${esc(e.label || 'No landmark name mapped')}</b>${e.alt && e.alt !== e.label ? ' · ' + esc(e.alt) : ''}</span>
+  $('#stExits').innerHTML = s.exits.length ? s.exits.map(e => `<li><span class="tag">${esc(e.ref || '•')}</span><span><b>${esc(e.label || 'No landmark name mapped')}</b>${e.alt && e.alt !== e.label ? ' · ' + esc(e.alt) : ''}</span>
     <small>${esc({ yes: 'Step-free', limited: 'Partly step-free', no: 'Stairs only' }[e.wheelchair] || 'Access not mapped')}${e.note ? ' · ' + esc(e.note) : ''} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${e.lat},${e.lon}">Street View</a></small></li>`).join('')
     : '<li><span class="tag">?</span><span>No exits are mapped for this station yet.</span><small>You can add them on OpenStreetMap as railway=subway_entrance.</small></li>';
   const m = makeMap('stationMap'); setTimeout(() => m.invalidateSize(), 50);
   m._ew.clearLayers();
   L.marker([s.lat, s.lon], { icon: stationIcon() }).addTo(m._ew).bindTooltip(shortName(s));
-  s.exits.forEach(e => L.marker([e.lat, e.lon], { icon: exitIcon(e.ref) }).addTo(m._ew).bindTooltip(`Exit ${e.ref}${e.label ? ': ' + e.label : ''}`));
+  s.exits.forEach(e => L.marker([e.lat, e.lon], { icon: exitIcon(e.ref) }).addTo(m._ew).bindTooltip(pinTip(e)));
   const pts = [[s.lat, s.lon], ...s.exits.map(e => [e.lat, e.lon])];
   if (pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 18 }); else m.setView(pts[0], 17);
 }

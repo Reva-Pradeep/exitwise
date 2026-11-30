@@ -51,11 +51,14 @@ for s in stops:
     if label.lower() in ('', 'entrance') or 'station entrance' in label.lower() or label.lower().startswith('exit') or label.lower().startswith('entrance'): label = ''
     wc = {'yes': 'yes', 'limited': 'limited', 'no': 'no'}.get(p.get('wheelchair', ''), '')
     if not wc and s['wheelchair_boarding'] in ('1', '2'): wc = 'yes' if s['wheelchair_boarding'] == '1' else 'no'
-    e = {'ref': p.get('ref') or letter, 'label': label, 'alt': p.get('alt_name', ''), 'lat': round(lat, 6), 'lon': round(lon, 6), 'wheelchair': wc}
+    import re
+    ref = p.get('ref', '') if p else letter   # only OpenStreetMap carries real exit letters
+    if not re.fullmatch(r'[A-Z][0-9]?', ref or ''): ref = ''   # GTFS fills gaps with ids like E_2; keep only real exit letters
+    e = {'ref': ref, 'label': label, 'alt': p.get('alt_name', ''), 'lat': round(lat, 6), 'lon': round(lon, 6), 'wheelchair': wc}
     if p.get('note'): e['note'] = p['note']
     if p.get('conveying') or p.get('highway') == 'elevator': e['lift'] = True
     byc[s['parent_station']]['exits'].append(e)
-for st in stations: st['exits'].sort(key=lambda e: e['ref'])
+for st in stations: st['exits'].sort(key=lambda e: (e['ref'] == '', e['ref']))
 data = {'source': 'BMRCL GTFS (unofficial, github.com/Vonter/bmrcl-gtfs, feed 2026-08-17) and OpenStreetMap contributors (ODbL)',
         'updated': '2026-08-17', 'lines': list(lines.values()), 'stations': sorted(stations, key=lambda s: s['name'])}
 json.dump(data, open(out, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
