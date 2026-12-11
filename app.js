@@ -14,6 +14,10 @@ const FAR_WALK_M = 2500;              // beyond this, suggest an auto or bus
 const NEAR_STOP_M = 450;              // GPS within this of a station counts as "at" it
 const TRANSFER_COST = 5;              // a line change costs about five stops
 const TRY = ['Chinnaswamy Stadium', 'Church Street', 'Orion Mall', 'Lalbagh Botanical Garden', 'Bangalore Palace', 'Phoenix Marketcity'];
+// Google Maps. With no key, the map shows a pin at the place (Google's keyless embed).
+// Optional: paste a free Maps Embed API key here to draw the walking route from the exit
+// inside the map (console.cloud.google.com → enable "Maps Embed API" → create an API key).
+const GMAPS_KEY = '';
 
 const SHORT = {
   'Nadaprabhu Kempegowda Station, Majestic': 'Majestic',
@@ -84,6 +88,9 @@ let DATA, ST = {}, LINES = {}, EXITS = [], INDEX = [];
 const shortName = st => SHORT[st.name] || st.name;
 const lineColor = id => (LINES[id] || {}).color || '#6C47D6';
 const lineName = id => (LINES[id] || {}).name || id;
+// Platform number for a train on this line, at this station, in this direction (from the GTFS timetable).
+const platformOf = (line, code, forward) => (((LINES[line] || {}).pf || {})[forward ? '1' : '0'] || {})[code] || null;
+const pfText = p => p ? `Platform ${p}` : '';
 const termName = (line, last) => { const l = LINES[line]; return shortName(ST[last ? l.stations[l.stations.length - 1] : l.stations[0]]); };
 
 function prepare(d) {
@@ -129,6 +136,32 @@ function makeMap(id) {
 const exitIcon = (ref, dim) => L.divIcon({ className: '', html: `<div class="pin-exit${dim ? ' dim' : ''}" style="width:28px;height:28px">${esc(ref || '•')}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
 const destIcon = () => L.divIcon({ className: '', html: '<div class="pin-dest" style="width:26px;height:26px"></div>', iconSize: [26, 26], iconAnchor: [13, 26] });
 const stationIcon = () => L.divIcon({ className: '', html: '<div class="pin-station" style="width:20px;height:20px"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
+
+/* ---------- Google Maps view ---------- */
+function gmapSrc(lat, lon, from) {
+  if (GMAPS_KEY && from) return `https://www.google.com/maps/embed/v1/directions?key=${encodeURIComponent(GMAPS_KEY)}&origin=${from.lat},${from.lon}&destination=${lat},${lon}&mode=walking&language=en&region=IN`;
+  if (GMAPS_KEY) return `https://www.google.com/maps/embed/v1/place?key=${encodeURIComponent(GMAPS_KEY)}&q=${lat},${lon}&zoom=17&language=en&region=IN`;
+  return `https://maps.google.com/maps?q=${lat},${lon}&z=17&hl=en&output=embed`;
+}
+function setGmap(frame, src) { if (frame.getAttribute('src') !== src) frame.setAttribute('src', src); }
+// Each .map-card has two views: Google Maps (default when online) and our own map of the exits.
+function setMapTab(card, tab) {
+  const google = tab === 'google';
+  card.querySelectorAll('[data-maptab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.maptab === tab)));
+  card.querySelector('.gmap').hidden = !google;
+  const mapEl = card.querySelector('.map'); mapEl.hidden = google;
+  card.dataset.tab = tab;
+  if (!google && maps[mapEl.id]) {
+    const m = maps[mapEl.id];
+    setTimeout(() => { m.invalidateSize(); if (m._fit) m.fitBounds(m._fit, { maxZoom: 18 }); }, 30);
+  }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-maptab]'); if (!b) return;
+  const card = b.closest('.map-card'); setMapTab(card, b.dataset.maptab);
+  store('ew_maptab', b.dataset.maptab);
+});
+const preferredTab = () => (navigator.onLine === false ? 'exits' : (store('ew_maptab') || 'google'));
 
 /* ---------- Router ---------- */
 const views = [...document.querySelectorAll('.view')];
@@ -341,10 +374,12 @@ async function showResult() {
   const dest = state.dest;
   $('#destName').textContent = dest.name;
   const m = makeMap('resultMap');
+  setMapTab($('#resultMapCard'), preferredTab());
+  setGmap($('#gmapFrame'), gmapSrc(dest.lat, dest.lon));
   setTimeout(() => m.invalidateSize(), 50);
   if (!state.result || state.result.stepFree !== !!state.stepFree) {
     $('#loadingCard').hidden = false; $('#exitCard').innerHTML = ''; $('#altBox').innerHTML = ''; $('#journeyBox').hidden = true;
-    m._ew.clearLayers(); L.marker([dest.lat, dest.lon], { icon: destIcon() }).addTo(m._ew); m.setView([dest.lat, dest.lon], 15);
+    m._ew.clearLayers(); L.marker([dest.lat, dest.lon], { icon: destIcon() }).addTo(m._ew); m._fit = null; m.setView([dest.lat, dest.lon], 15);
     const res = await computeResult(dest, state.stepFree);
     if (state.dest !== dest) return;
     state.result = res; save();
@@ -364,8 +399,11 @@ function renderResult() {
   });
   if (!s.exits.length) L.marker([s.lat, s.lon], { icon: stationIcon() }).addTo(m._ew);
   const path = o.geom || [[e.lat, e.lon], [dest.lat, dest.lon]];
-  L.polyline(path, { color: '#6C47D6', weight: 5, opacity: .9, dashArray: o.geom ? null : '8 8' }).addTo(m._ew);
-  m.fitBounds(L.latLngBounds([...path, [s.lat, s.lon]]).pad(0.25), { maxZoom: 18 });
+  L.polyline(path, { color: '#0F2233', weight: 5, opacity: .85, dashArray: o.geom ? null : '8 8' }).addTo(m._ew);
+  m._fit = L.latLngBounds([...path, [s.lat, s.lon]]).pad(0.25);
+  if (!$('#resultMap').hidden) m.fitBounds(m._fit, { maxZoom: 18 });
+  setGmap($('#gmapFrame'), gmapSrc(dest.lat, dest.lon, e));
+  $('#mapNote').innerHTML = GMAPS_KEY ? `Walking route from ${esc(exitTitle(e))}.` : `The pin is ${esc(dest.name)}. Switch to <b>Exits and walk</b> to see ${esc(exitTitle(e))} and the route.`;
 
   const wc = { yes: 'Step-free', limited: 'Partly step-free', no: 'Stairs only' }[e.wheelchair] || 'Not mapped';
   const label = e.label ? esc(e.label) : (e.pseudo ? 'No exits are mapped for this station yet' : 'No landmark name mapped');
@@ -446,13 +484,13 @@ function planJourney(from, to) {
     else legs.push({ line: p.line, stations: [p.code] });
   });
   const clean = legs.filter(l => l.stations.length > 1);
-  clean.forEach(l => { const seq = LINES[l.line].stations; l.towards = termName(l.line, seq.indexOf(l.stations[1]) > seq.indexOf(l.stations[0])); });
+  clean.forEach(l => { const seq = LINES[l.line].stations, fwd = seq.indexOf(l.stations[1]) > seq.indexOf(l.stations[0]); l.towards = termName(l.line, fwd); l.pf = platformOf(l.line, l.stations[0], fwd); });
   return { from, to, legs: clean };
 }
 function stopsOf(j) {
   const out = [];
   j.legs.forEach((leg, li) => leg.stations.forEach((c, i) => {
-    if (li > 0 && i === 0) { out[out.length - 1].change = { line: leg.line, towards: leg.towards }; return; }
+    if (li > 0 && i === 0) { out[out.length - 1].change = { line: leg.line, towards: leg.towards, pf: leg.pf }; return; }
     out.push({ code: c, line: leg.line });
   }));
   return out;
@@ -469,11 +507,14 @@ function renderJourney() {
     else {
       state.journey = j; save();
       const nStops = j.legs.reduce((n, l) => n + l.stations.length - 1, 0);
-      body = `<ol class="legs">${j.legs.map((l, i) => `
-        <li class="leg" style="--c:${lineColor(l.line)}"><b>${i === 0 ? 'Board' : 'Change to'} the ${esc(lineName(l.line))} at ${esc(shortName(ST[l.stations[0]]))}</b>
-          <span>Towards ${esc(l.towards)} · ${l.stations.length - 1} stop${l.stations.length > 2 ? 's' : ''}</span></li>`).join('')}
-        <li class="leg" style="--c:${lineColor(j.legs[j.legs.length - 1].line)}"><b>Get off at ${esc(shortName(ST[to]))}</b><span>Take ${esc(exitPhrase(exitOf(state.result.best)))}</span></li></ol>
-        <p class="sub">${nStops} stops${j.legs.length > 1 ? ', ' + (j.legs.length - 1) + ' change' + (j.legs.length > 2 ? 's' : '') : ''}</p>
+      const hasPf = j.legs.some(l => l.pf);
+      body = `<p class="journey-sum">${nStops} stop${nStops > 1 ? 's' : ''}${j.legs.length > 1 ? ', ' + (j.legs.length - 1) + ' change' + (j.legs.length > 2 ? 's' : '') : ', no changes'}</p>
+        <ol class="legs">${j.legs.map((l, i) => `
+        <li class="leg${i > 0 ? ' change' : ''}" style="--c:${lineColor(l.line)}">
+          <div class="leg-head"><b>${i === 0 ? 'Board at' : 'Change at'} ${esc(shortName(ST[l.stations[0]]))}</b>${l.pf ? `<span class="pf">${esc(pfText(l.pf))}</span>` : ''}</div>
+          <span>${i === 0 ? '' : 'Go to ' + (l.pf ? esc(pfText(l.pf)) + ' for ' : '')}${i === 0 ? 'The' : 'the'} ${esc(lineName(l.line))} towards ${esc(l.towards)}, ${l.stations.length - 1} stop${l.stations.length > 2 ? 's' : ''}</span></li>`).join('')}
+        <li class="leg end" style="--c:${lineColor(j.legs[j.legs.length - 1].line)}"><div class="leg-head"><b>Get off at ${esc(shortName(ST[to]))}</b></div><span>Take ${esc(exitPhrase(exitOf(state.result.best)))}</span></li></ol>
+        ${hasPf ? '<p class="fine">Platform numbers come from the open BMRCL timetable. If the station signs say otherwise, follow the signs.</p>' : ''}
         <div class="actions"><a class="btn btn-primary" href="#ride">Start ride with Next Stop Buzz</a></div>`;
     }
   }
@@ -511,7 +552,7 @@ function renderRide() {
   $('#rideCount').textContent = left > 0 ? `${left} stop${left > 1 ? 's' : ''} to go` : 'You’ve arrived';
   $('#rideStatus').textContent = left > 0 ? `Get off at ${shortName(ST[state.journey.to])} and take ${exitTitle(e)}.` : `Take ${exitPhrase(e)}.`;
   $('#rideStops').innerHTML = stops.map((s, i) => `<li class="stop${i < ride.idx ? ' passed' : ''}${i === ride.idx ? ' here' : ''}${i === n - 1 ? ' last' : ''}" style="--c:${lineColor(s.line)}">
-    <b>${esc(shortName(ST[s.code]))}</b>${s.change ? `<span class="chg">Change to the ${esc(lineName(s.change.line))}, towards ${esc(s.change.towards)}</span>` : ''}${i === n - 1 ? `<span class="chg" style="color:var(--exit)">${esc(exitPhrase(e))}</span>` : ''}</li>`).join('');
+    <b>${esc(shortName(ST[s.code]))}</b>${s.change ? `<span class="chg">Change: ${s.change.pf ? `<b class="pf">${esc(pfText(s.change.pf))}</b> ` : ''}${esc(lineName(s.change.line))} towards ${esc(s.change.towards)}</span>` : ''}${i === n - 1 ? `<span class="chg" style="color:var(--exit)">${esc(exitPhrase(e))}</span>` : ''}</li>`).join('');
   const here = $('#rideStops .here'); if (here && ride.timer) here.scrollIntoView({ block: 'center', behavior: 'smooth' });
   checkBuzz(stops);
 }
@@ -541,8 +582,8 @@ function checkBuzz(stops) {
     stopRide();
     $('#rideAlert').insertAdjacentHTML('beforeend', '<div class="actions" style="margin-top:12px"><a class="btn btn-ghost" style="background:#fff" href="#walk">Open the Walk-out Arrow</a></div>');
   } else if (ride.idx === n - 2) buzz(`Next stop is yours: ${shortName(ST[stops[n - 1].code])}. Get ready for ${exitTitle(e)}.`, 'next');
-  else if (here.change) buzz(`Change here to the ${lineName(here.change.line)}, towards ${here.change.towards}.`, 'chg' + ride.idx);
-  else if (stops[ride.idx + 1] && stops[ride.idx + 1].change) buzz(`Next stop: ${shortName(ST[stops[ride.idx + 1].code])}. Change trains there.`, 'prechg' + ride.idx);
+  else if (here.change) buzz(`Change here. ${here.change.pf ? 'Go to ' + pfText(here.change.pf) + ' for' : 'Take'} the ${lineName(here.change.line)}, towards ${here.change.towards}.`, 'chg' + ride.idx);
+  else if (stops[ride.idx + 1] && stops[ride.idx + 1].change) buzz(`Next stop: ${shortName(ST[stops[ride.idx + 1].code])}. Change trains there${stops[ride.idx + 1].change.pf ? ', at ' + pfText(stops[ride.idx + 1].change.pf) : ''}.`, 'prechg' + ride.idx);
 }
 function armRide() {
   $('#rideLive').hidden = true; $('#rideDemo').hidden = true; $('#rideStop').hidden = false;
@@ -661,12 +702,22 @@ function showStation(code) {
   $('#stExits').innerHTML = s.exits.length ? s.exits.map(e => `<li><span class="tag">${esc(e.ref || '•')}</span><span><b>${esc(e.label || 'No landmark name mapped')}</b>${e.alt && e.alt !== e.label ? ' · ' + esc(e.alt) : ''}</span>
     <small>${esc({ yes: 'Step-free', limited: 'Partly step-free', no: 'Stairs only' }[e.wheelchair] || 'Access not mapped')}${e.note ? ' · ' + esc(e.note) : ''} · <a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${e.lat},${e.lon}">Street View</a></small></li>`).join('')
     : '<li><span class="tag">?</span><span>No exits are mapped for this station yet.</span><small>You can add them on OpenStreetMap as railway=subway_entrance.</small></li>';
+  setMapTab($('#stationMapCard'), preferredTab());
+  setGmap($('#stGmapFrame'), gmapSrc(s.lat, s.lon));
+  // Platforms at this station, by line and direction
+  $('#stPlatforms').innerHTML = s.lines.map(l => {
+    const L1 = LINES[l], rows = [[true, termName(l, true)], [false, termName(l, false)]]
+      .filter(([f, t]) => platformOf(l, code, f) && t !== shortName(s));
+    return rows.map(([f, t]) => `<li style="--c:${lineColor(l)}"><span class="pf">${esc(pfText(platformOf(l, code, f)))}</span><span>${esc(L1.name)} towards <b>${esc(t)}</b></span></li>`).join('');
+  }).join('');
+  $('#stPlatformsWrap').hidden = !$('#stPlatforms').innerHTML;
   const m = makeMap('stationMap'); setTimeout(() => m.invalidateSize(), 50);
   m._ew.clearLayers();
   L.marker([s.lat, s.lon], { icon: stationIcon() }).addTo(m._ew).bindTooltip(shortName(s));
   s.exits.forEach(e => L.marker([e.lat, e.lon], { icon: exitIcon(e.ref) }).addTo(m._ew).bindTooltip(pinTip(e)));
   const pts = [[s.lat, s.lon], ...s.exits.map(e => [e.lat, e.lon])];
-  if (pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 18 }); else m.setView(pts[0], 17);
+  m._fit = pts.length > 1 ? L.latLngBounds(pts).pad(0.4) : L.latLngBounds([pts[0], pts[0]]).pad(0.002);
+  if (pts.length > 1) m.fitBounds(m._fit, { maxZoom: 18 }); else m.setView(pts[0], 17);
 }
 
 function showAbout() {

@@ -18,9 +18,17 @@ parent = {s['stop_id']: s['parent_station'] for s in stops}
 lines = {}
 meta = {'GREEN': ('Green', '#009933'), 'PURPLE': ('Purple', '#8C2877'), 'YELLOW': ('Yellow', '#E0B400')}
 for (rid, d), s in best.items():
-    if d != '1': continue
+    if d != '1' or rid not in meta: continue  # lines not yet covered (Pink) are skipped
     order = [parent[x] for _, x in sorted(s)]
-    lines[rid] = {'id': rid, 'name': meta[rid][0] + ' Line', 'color': meta[rid][1], 'stations': order}
+    lines[rid] = {'id': rid, 'name': meta[rid][0] + ' Line', 'color': meta[rid][1], 'stations': order, 'pf': {'0': {}, '1': {}}}
+# Platform numbers: for each line and direction, the platform a train stops at in each station.
+# Direction '1' runs forward along lines[...]['stations'], direction '0' backward.
+stop_by_id = {s['stop_id']: s for s in stops}
+for (rid, d), s in best.items():
+    if rid not in lines: continue
+    for _, sid in s:
+        p = stop_by_id[sid]
+        if p.get('platform_code'): lines[rid]['pf'][d][p['parent_station']] = p['platform_code']
 def hav(a, b, c, d):
     R = 6371000; p1, p2 = math.radians(a), math.radians(c)
     x = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(d - b) / 2) ** 2
@@ -30,6 +38,7 @@ for s in stops:
     if s['location_type'] != '1': continue
     code = s['stop_id']; p = gst.get(code, {})
     on = [rid for rid, l in lines.items() if code in l['stations']]
+    if not on: continue  # stations only on lines not yet covered
     stations.append({'code': code, 'name': s['stop_name'], 'kn': p.get('name:kn', ''), 'alt': p.get('alt_name', ''),
         'lat': round(float(s['stop_lat']), 6), 'lon': round(float(s['stop_lon']), 6), 'lines': on, 'exits': []})
 byc = {s['code']: s for s in stations}
@@ -57,7 +66,7 @@ for s in stops:
     e = {'ref': ref, 'label': label, 'alt': p.get('alt_name', ''), 'lat': round(lat, 6), 'lon': round(lon, 6), 'wheelchair': wc}
     if p.get('note'): e['note'] = p['note']
     if p.get('conveying') or p.get('highway') == 'elevator': e['lift'] = True
-    byc[s['parent_station']]['exits'].append(e)
+    if s['parent_station'] in byc: byc[s['parent_station']]['exits'].append(e)
 for st in stations: st['exits'].sort(key=lambda e: (e['ref'] == '', e['ref']))
 data = {'source': 'BMRCL GTFS (unofficial, github.com/Vonter/bmrcl-gtfs, feed 2026-08-17) and OpenStreetMap contributors (ODbL)',
         'updated': '2026-08-17', 'lines': list(lines.values()), 'stations': sorted(stations, key=lambda s: s['name'])}

@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ExitWise – Know your exit before you reach</title>
 <meta name="description" content="Type where you want to go in Bengaluru. ExitWise tells you which Namma Metro station to get off at and which exit to take.">
-<meta name="theme-color" content="#171A33">
+<meta name="theme-color" content="#0F2233">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#home" aria-label="ExitWise home"><span class="brand-sign" aria-hidden="true">B→</span><span>ExitWise</span></a>
+  <a class="brand" href="#home" aria-label="ExitWise home"><span class="brand-sign" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 12h11M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>ExitWise</span></a>
   <nav class="nav" aria-label="Main">
     <a href="#home" data-nav="home">Find exit</a>
     <a href="#stations" data-nav="stations">Stations</a>
@@ -72,9 +72,17 @@
 
   <!-- RESULT -->
   <section class="view" data-view="result" hidden>
-    <div id="resultMap" class="map map-result" aria-label="Map of the station, exits and walking route"></div>
-    <div class="wrap">
+    <div class="wrap result-wrap">
       <p class="dest-line">To <b id="destName">…</b></p>
+      <div id="resultMapCard" class="map-card">
+        <div class="map-tabs" role="tablist" aria-label="Map view">
+          <button role="tab" data-maptab="google" aria-selected="true">Google Maps</button>
+          <button role="tab" data-maptab="exits" aria-selected="false">Exits and walk</button>
+        </div>
+        <iframe id="gmapFrame" class="gmap" title="Google Maps view of the destination" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+        <div id="resultMap" class="map map-result" aria-label="Map of the station, exits and walking route" hidden></div>
+        <p id="mapNote" class="map-note"></p>
+      </div>
       <div id="loadingCard" class="card loading" hidden>Finding the best exit…</div>
       <div id="exitCard"></div>
       <div id="altBox"></div>
@@ -86,7 +94,7 @@
   <section class="view" data-view="ride" hidden>
     <div class="wrap">
       <div class="ride-head">
-        <p class="eyebrow">Ride mode · Next Stop Buzz</p>
+        <p class="kicker">Next Stop Buzz</p>
         <h1 id="rideTitle">…</h1>
         <p id="rideCount" class="ride-count">–</p>
         <p id="rideStatus" class="sub"></p>
@@ -105,7 +113,7 @@
   <!-- WALK -->
   <section class="view view-walk" data-view="walk" hidden>
     <div class="wrap walk">
-      <p class="eyebrow">Walk-out Arrow</p>
+      <p class="kicker">Walk-out Arrow</p>
       <h1 id="walkDest">…</h1>
       <div class="compass" aria-hidden="true">
         <div id="walkRose" class="rose"><span class="n">N</span></div>
@@ -134,11 +142,23 @@
 
   <!-- STATION DETAIL -->
   <section class="view" data-view="station" hidden>
-    <div id="stationMap" class="map map-result" aria-label="Map of the station and its exits"></div>
     <div class="wrap">
-      <p class="eyebrow"><a href="#stations">← All stations</a></p>
+      <p class="back"><a href="#stations">← All stations</a></p>
       <h1 id="stName">…</h1>
-      <p id="stSub" class="sub"></p>
+      <p id="stSub" class="sub st-sub"></p>
+      <div id="stationMapCard" class="map-card">
+        <div class="map-tabs" role="tablist" aria-label="Map view">
+          <button role="tab" data-maptab="google" aria-selected="true">Google Maps</button>
+          <button role="tab" data-maptab="exits" aria-selected="false">Exits</button>
+        </div>
+        <iframe id="stGmapFrame" class="gmap" title="Google Maps view of the station" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+        <div id="stationMap" class="map map-result" aria-label="Map of the station and its exits" hidden></div>
+      </div>
+      <div id="stPlatformsWrap" hidden>
+        <h2 class="h-sec">Platforms</h2>
+        <ul id="stPlatforms" class="pf-list"></ul>
+      </div>
+      <h2 class="h-sec">Exits</h2>
       <ul id="stExits" class="exit-list"></ul>
     </div>
   </section>
@@ -152,7 +172,7 @@
       <ol>
         <li>You search a place, or drop a pin on the map.</li>
         <li>ExitWise compares every metro exit near that place and picks the one with the shortest walk, using real walking routes where the routing service is reachable.</li>
-        <li>It shows the station, the exit letter and landmark, the walk, and the line changes from your starting station.</li>
+        <li>It shows the station, the exit letter and landmark, the walk, and the line changes from your starting station, with the platform to go to at each change.</li>
         <li>Ride mode vibrates one stop before your station. The Walk-out Arrow points you to the door once you are outside.</li>
       </ol>
       <h2>Coverage</h2>
@@ -163,7 +183,8 @@
         <li>Stations, line order and exits: unofficial Namma Metro GTFS by Vonter (github.com/Vonter/bmrcl-gtfs), built from BMRCL timetables and OpenStreetMap.</li>
         <li>Exit names, landmarks and step-free details: © OpenStreetMap contributors, ODbL.</li>
         <li>Place search: Photon by Komoot and Nominatim, both on OpenStreetMap data. Walking routes: FOSSGIS OSRM (routing.openstreetmap.de).</li>
-        <li>Map tiles: © OpenStreetMap contributors © CARTO. Map library: Leaflet.</li>
+        <li>Map tiles: © OpenStreetMap contributors © CARTO. Map library: Leaflet. Place view: Google Maps.</li>
+        <li>Platform numbers: the platform_code field of the same GTFS feed. Follow station signs if they differ.</li>
       </ul>
       <h2>Please note</h2>
       <p>ExitWise is a student design thinking project at XIME Bangalore. It is not affiliated with BMRCL. Exit details come from community mapping and may be incomplete or out of date; exits can also close for repairs. Always follow station signs and staff.</p>

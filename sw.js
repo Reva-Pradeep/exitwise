@@ -1,5 +1,5 @@
 // ExitWise service worker: keeps the app and station data available with weak or no signal.
-const VERSION = 'exitwise-v4';
+const VERSION = 'exitwise-v5';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'data/metro.json', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'icons/icon-192.png', 'icons/icon-512.png'

@@ -16,10 +16,11 @@ Design thinking project, XIME Bangalore. Not affiliated with BMRCL.
 | Smart exit choice | Compares the 5 nearest exits by real walking route (OSRM), not straight-line distance |
 | Other options | Next-best exits and stations, one tap to switch; tap any exit pin on the map |
 | Step-free filter | Shows only exits mapped as wheelchair-accessible |
-| Journey planner | From any station or “Nearest to me”, with line changes and the direction to board |
+| Journey planner | From any station or “Nearest to me”, with line changes, the direction to board, and the platform number to go to at the start and at each change |
+| Google Maps view | Results and station pages open on a Google Maps view (no API key needed); a second tab shows the exits and the walking route |
 | Next Stop Buzz | Ride mode vibrates, beeps and notifies one stop before your station and at each change. GPS tracking, plus a Demo ride for presentations |
 | Walk-out Arrow | Compass arrow that points to your destination once you are outside |
-| Station browser | All 83 stations by line, with every mapped exit |
+| Station browser | All 83 stations by line, with every mapped exit and the platform for each direction |
 | Works offline | Installable app; station and exit data and the app itself are cached, and search falls back to station and landmark names without internet |
 
 ## Data
@@ -34,6 +35,16 @@ To refresh the data, clone the GTFS repo, unzip `gtfs/bmrcl.zip` into `gtfs/g/`,
 ```
 python3 tools/build_data.py <path-to-bmrcl-gtfs> data/metro.json
 ```
+
+## Google Maps
+
+The map uses Google's keyless embed (`maps.google.com/maps?q=LAT,LON&output=embed`), so it works on any host without an API key and shows a pin at the place.
+For a walking route drawn inside the Google map, create a free **Maps Embed API** key in Google Cloud Console, restrict it to your Vercel domain, and paste it into `GMAPS_KEY` at the top of `app.js`. The Embed API has no usage charge.
+With no signal, the app opens on its own exit map instead.
+
+## Platform numbers
+
+Taken from `platform_code` in the GTFS feed and stored per line and direction in `data/metro.json` (`lines[].pf`). They are shown with a note to follow station signs if they differ.
 
 ## Deploy to Vercel
 
