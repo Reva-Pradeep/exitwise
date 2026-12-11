@@ -1,5 +1,5 @@
 // ExitWise service worker: keeps the app and station data available with weak or no signal.
-const VERSION = 'exitwise-v5';
+const VERSION = 'exitwise-v6';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'data/metro.json', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'icons/icon-192.png', 'icons/icon-512.png'
@@ -40,7 +40,7 @@ self.addEventListener('fetch', e => {
   }
 
   // Map tiles: keep the ones you have seen, so the map still shows underground.
-  if (url.hostname.endsWith('basemaps.cartocdn.com')) {
+  if (url.hostname === 'tile.openstreetmap.org') {
     e.respondWith(caches.open(TILE_CACHE).then(async c => {
       const hit = await c.match(req);
       if (hit) return hit;

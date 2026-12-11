@@ -28,7 +28,7 @@ Design thinking project, XIME Bangalore. Not affiliated with BMRCL.
 - 83 stations, 235 exits (194 with landmark names) on the Green, Purple and Yellow lines
 - Source: unofficial Namma Metro GTFS by Vonter (github.com/Vonter/bmrcl-gtfs, feed of 17 Aug 2026) and OpenStreetMap contributors (ODbL)
 - The Pink Line stretch opened on 14 Nov 2026 is not in the open data yet
-- Place search: Photon (Komoot) and Nominatim; walking routes: FOSSGIS OSRM; map tiles: CARTO; map library: Leaflet 1.9.4 (bundled in `vendor/`)
+- Place search: Photon (Komoot) and Nominatim; walking routes: FOSSGIS OSRM; map tiles: OpenStreetMap standard; map library: Leaflet 1.9.4 (bundled in `vendor/`)
 
 To refresh the data, clone the GTFS repo, unzip `gtfs/bmrcl.zip` into `gtfs/g/`, then run:
 

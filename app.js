@@ -6,8 +6,9 @@
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
 const PHOTON = 'https://photon.komoot.io/api/';
 const OSRM_FOOT = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot';
-const TILES = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+// OpenStreetMap's standard map: shops, bus stops, buildings and metro entrances are labelled, so the walk is easy to follow.
+const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const BLR = { s: 12.70, n: 13.30, w: 77.30, e: 77.90 };
 const WALK_M_PER_MIN = 80;            // about 4.8 km/h
 const FAR_WALK_M = 2500;              // beyond this, suggest an auto or bus
@@ -129,12 +130,14 @@ const maps = {};
 function makeMap(id) {
   if (maps[id]) return maps[id];
   const m = L.map(id, { zoomControl: true, attributionControl: true }).setView([12.9716, 77.5946], 12);
-  L.tileLayer(TILES, { attribution: TILE_ATTR, subdomains: 'abcd', maxZoom: 20 }).addTo(m);
+  L.tileLayer(TILES, { attribution: TILE_ATTR, maxZoom: 19 }).addTo(m);
   m._ew = L.layerGroup().addTo(m);
   maps[id] = m; return m;
 }
-const exitIcon = (ref, dim) => L.divIcon({ className: '', html: `<div class="pin-exit${dim ? ' dim' : ''}" style="width:28px;height:28px">${esc(ref || '•')}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
-const destIcon = () => L.divIcon({ className: '', html: '<div class="pin-dest" style="width:26px;height:26px"></div>', iconSize: [26, 26], iconAnchor: [13, 26] });
+const exitIcon = (ref, dim) => L.divIcon({ className: '', html: `<div class="pin-exit${dim ? ' dim' : ''}" style="width:${dim ? 26 : 30}px;height:${dim ? 26 : 30}px">${esc(ref || '•')}</div>`, iconSize: dim ? [26, 26] : [30, 30], iconAnchor: dim ? [13, 13] : [15, 15] });
+// Your exit: a green exit sign with the letter and landmark, readable on the map itself.
+const bestExitIcon = e => L.divIcon({ className: '', html: `<div class="pin-best"><b>${esc(e.ref || '→')}</b><span>${esc(e.label || (e.ref ? 'Exit ' + e.ref : 'Your exit'))}</span></div>`, iconSize: null, iconAnchor: [18, 18] });
+const destIcon = (name) => L.divIcon({ className: '', html: `<div class="pin-dest-wrap"><div class="pin-dest"></div>${name ? `<span>${esc(name)}</span>` : ''}</div>`, iconSize: null, iconAnchor: [14, 30] });
 const stationIcon = () => L.divIcon({ className: '', html: '<div class="pin-station" style="width:20px;height:20px"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
 
 /* ---------- Google Maps view ---------- */
@@ -293,8 +296,37 @@ async function runSearch(q, autoPick) {
   renderResults(all, all.length ? (failed ? 'Couldn’t reach place search, so showing stations and exit landmarks only.' : '') :
     (failed ? 'Couldn’t reach place search. Check your connection and try again, or paste a Google Maps link, or pick on the map.' : 'Not found. Homes and small buildings often aren’t on the map: search the road or area, paste a Google Maps link or coordinates, or pick on the map.'));
 }
-$('#q').addEventListener('input', e => { const q = e.target.value; if (q.trim().length >= 2) renderResults(offlineSearch(q), 'Press Search to look up any place.'); else renderResults([]); });
-$('#searchForm').addEventListener('submit', e => { e.preventDefault(); runSearch($('#q').value); });
+// Suggestions as you type: stations and exit landmarks at once, then places from Photon after a short pause.
+// (Nominatim's rules do not allow type-ahead, so it is only used when you press Search.)
+let typeTimer = null;
+$('#q').addEventListener('input', e => {
+  const q = e.target.value.trim(); clearTimeout(typeTimer); const seq = ++searchSeq; activeIdx = -1;
+  if (q.length < 2) return renderResults([]);
+  if (parseCoords(q)) return renderResults([], 'Location found. Press Search or Enter to use it.');
+  const local = offlineSearch(q);
+  renderResults(local, 'Looking for places…');
+  typeTimer = setTimeout(async () => {
+    let online = [];
+    try { online = await photonSearch(q); } catch (err) { if (seq === searchSeq) renderResults(local, local.length ? '' : 'Press Search to look this up.'); return; }
+    if (seq !== searchSeq) return;
+    const all = [...local.slice(0, 3), ...online.filter(o => !local.some(l => hav(o.lat, o.lon, l.lat, l.lon) < 60)), ...local.slice(3)].slice(0, 8);
+    renderResults(all, all.length ? '' : 'No suggestions yet. Press Search to look harder.');
+  }, 280);
+});
+// Arrow keys move through the suggestions; Enter picks the highlighted one.
+let activeIdx = -1;
+$('#q').addEventListener('keydown', e => {
+  const btns = [...document.querySelectorAll('#searchResults .result-item')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!btns.length) return; e.preventDefault();
+    activeIdx = (activeIdx + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
+    btns.forEach((b, i) => b.classList.toggle('active', i === activeIdx));
+    btns[activeIdx].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && activeIdx >= 0 && btns[activeIdx]) {
+    e.preventDefault(); pickDest($('#searchResults')._items[activeIdx]);
+  } else if (e.key === 'Escape') { renderResults([]); activeIdx = -1; }
+});
+$('#searchForm').addEventListener('submit', e => { e.preventDefault(); clearTimeout(typeTimer); activeIdx = -1; runSearch($('#q').value); });
 $('#searchResults').addEventListener('click', e => { const b = e.target.closest('.result-item'); if (b) pickDest(b.parentElement._items[+b.dataset.i]); });
 $('#tryChips').addEventListener('click', e => { const b = e.target.closest('[data-try]'); if (b) { $('#q').value = b.dataset.try; runSearch(b.dataset.try, true); } });
 $('#recentChips').addEventListener('click', e => { const b = e.target.closest('[data-recent]'); if (b) pickDest((store('ew_recent') || [])[+b.dataset.recent]); });
@@ -391,19 +423,25 @@ async function showResult() {
 function renderResult() {
   const r = state.result, o = r.best, s = ST[o.code], e = exitOf(o), dest = r.dest;
   const m = makeMap('resultMap'); m._ew.clearLayers();
-  L.marker([dest.lat, dest.lon], { icon: destIcon(), title: dest.name }).addTo(m._ew).bindTooltip(dest.name);
+  const path = o.geom || [[e.lat, e.lon], [dest.lat, dest.lon]];
+  // Walking route: white casing under a solid green line, so it stands out on a busy street map.
+  L.polyline(path, { color: '#fff', weight: 10, opacity: .95, lineCap: 'round', lineJoin: 'round' }).addTo(m._ew);
+  L.polyline(path, { color: '#0A7B47', weight: 6, opacity: 1, lineCap: 'round', lineJoin: 'round', dashArray: o.geom ? null : '2 10' }).addTo(m._ew);
+  // The station itself, lightly shaded, so riders see where the exits sit around it.
+  L.circle([s.lat, s.lon], { radius: 60, color: '#0F2233', weight: 1, opacity: .5, fillColor: '#0F2233', fillOpacity: .08, interactive: false }).addTo(m._ew);
   s.exits.forEach((x, i) => {
-    const mk = L.marker([x.lat, x.lon], { icon: exitIcon(x.ref, i !== o.idx), zIndexOffset: i === o.idx ? 500 : 0 }).addTo(m._ew);
-    mk.bindTooltip(pinTip(x));
+    if (i === o.idx) return;
+    const mk = L.marker([x.lat, x.lon], { icon: exitIcon(x.ref, true), title: pinTip(x) }).addTo(m._ew);
+    mk.bindTooltip(pinTip(x) + ' · tap to use this exit');
     mk.on('click', () => chooseExit(o.code, i));
   });
   if (!s.exits.length) L.marker([s.lat, s.lon], { icon: stationIcon() }).addTo(m._ew);
-  const path = o.geom || [[e.lat, e.lon], [dest.lat, dest.lon]];
-  L.polyline(path, { color: '#0F2233', weight: 5, opacity: .85, dashArray: o.geom ? null : '8 8' }).addTo(m._ew);
+  if (!e.pseudo) L.marker([e.lat, e.lon], { icon: bestExitIcon(e), zIndexOffset: 1000, title: exitPhrase(e), keyboard: false }).addTo(m._ew);
+  L.marker([dest.lat, dest.lon], { icon: destIcon(dest.name), title: dest.name, zIndexOffset: 900, keyboard: false }).addTo(m._ew);
   m._fit = L.latLngBounds([...path, [s.lat, s.lon]]).pad(0.25);
   if (!$('#resultMap').hidden) m.fitBounds(m._fit, { maxZoom: 18 });
   setGmap($('#gmapFrame'), gmapSrc(dest.lat, dest.lon, e));
-  $('#mapNote').innerHTML = GMAPS_KEY ? `Walking route from ${esc(exitTitle(e))}.` : `The pin is ${esc(dest.name)}. Switch to <b>Exits and walk</b> to see ${esc(exitTitle(e))} and the route.`;
+  $('#mapNote').innerHTML = `<span class="key"><i class="k-exit"></i>Your exit</span><span class="key"><i class="k-route"></i>Walk, ${esc(fmtDist(o.m))}</span><span class="key"><i class="k-other"></i>Other exits</span><span class="key"><i class="k-dest"></i>Destination</span>`;
 
   const wc = { yes: 'Step-free', limited: 'Partly step-free', no: 'Stairs only' }[e.wheelchair] || 'Not mapped';
   const label = e.label ? esc(e.label) : (e.pseudo ? 'No exits are mapped for this station yet' : 'No landmark name mapped');

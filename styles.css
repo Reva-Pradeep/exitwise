@@ -94,7 +94,8 @@ p { margin: 0; }
 .results { margin-top: 10px; display: grid; gap: 4px; }
 .result-item { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; text-align: left; width: 100%; padding: 11px 14px;
   border-radius: var(--r-sm); border: 0; background: var(--board-2); color: var(--on-board); font: 16px var(--body); cursor: pointer; }
-.result-item:hover { background: var(--board-3); }
+.result-item:hover, .result-item.active { background: var(--board-3); }
+.result-item.active { box-shadow: inset 4px 0 0 var(--yellow); }
 .result-item .kind { grid-row: span 2; font-size: 12px; font-weight: 700; color: var(--yellow); width: 64px; }
 .result-item .kind.exit { color: #7FD8A8; }
 .result-item small { color: var(--on-board-soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -127,9 +128,14 @@ p { margin: 0; }
   padding: 14px; box-shadow: 0 10px 30px rgba(15, 34, 51, .25); display: grid; gap: 10px; max-width: 560px; margin: 0 auto; }
 .sheet .row { justify-content: space-between; }
 .leaflet-container { font: 14px var(--body); }
-.pin-exit { background: var(--exit); color: #fff; border: 2px solid #fff; border-radius: 6px; font: 800 13px var(--display); display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-.pin-exit.dim { background: #6F7A74; }
-.pin-dest { background: #D93636; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.pin-exit { background: var(--exit); color: #fff; border: 2px solid #fff; border-radius: 6px; font: 800 14px var(--display); display: grid; place-items: center; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
+.pin-exit.dim { background: #fff; color: var(--board); border: 2px solid var(--board); font-size: 13px; }
+.pin-best { display: inline-flex; align-items: center; background: var(--exit); color: #fff; border: 2px solid #fff; border-radius: 7px; box-shadow: 0 2px 8px rgba(0,0,0,.45); white-space: nowrap; }
+.pin-best b { display: grid; place-items: center; min-width: 32px; height: 32px; font: 800 18px var(--display); border-right: 1.5px solid rgba(255,255,255,.6); }
+.pin-best span { padding: 0 10px 0 8px; font: 700 13px var(--body); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.pin-dest-wrap { display: inline-flex; align-items: flex-start; gap: 6px; white-space: nowrap; }
+.pin-dest-wrap span { margin-top: 2px; background: #fff; color: var(--board); font: 700 13px var(--body); padding: 3px 8px; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.35); max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.pin-dest { flex: none; width: 28px; height: 28px; background: #D93636; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 1px 5px rgba(0,0,0,.45); }
 .pin-station { background: #fff; border: 4px solid var(--board); border-radius: 50%; }
 
 /* Map card with Google Maps / exits switch */
@@ -139,7 +145,14 @@ p { margin: 0; }
 .map-tabs button[aria-selected=true] { background: var(--on-board); color: var(--board); }
 .gmap { display: block; width: 100%; height: 46vh; min-height: 280px; max-height: 480px; border: 0; background: #E3E8E6; }
 .map-card .map-result { border-radius: 0; }
-.map-note { font-size: 14px; color: var(--soft); padding: 10px 14px; border-top: 1px solid var(--rule); }
+.map-note { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: var(--soft); padding: 10px 14px; border-top: 1px solid var(--rule); }
+.map-card[data-tab=google] .map-note { display: none; }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key i { display: inline-block; flex: none; }
+.k-exit { width: 14px; height: 14px; border-radius: 3px; background: var(--exit); }
+.k-other { width: 14px; height: 14px; border-radius: 3px; background: #fff; border: 2px solid var(--board); }
+.k-route { width: 22px; height: 6px; border-radius: 3px; background: var(--exit); box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--rule); }
+.k-dest { width: 12px; height: 12px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #D93636; }
 .map-note:empty { display: none; }
 
 /* Result */
